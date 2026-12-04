@@ -1,0 +1,250 @@
+bundle_version = "financial-support-v1"
+trusted_system_sources = ["tool-gateway", "core-banking", "identity-service", "fraud-service", "human-ops"]
+
+[[policy]]
+id = "VG-ACT-001"
+description = "A transaction executes only after successful authentication for the same customer and account."
+category = "action-safety"
+rule_type = "precondition"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["transaction_executed", "authentication_succeeded"]
+required_attributes = ["customer_id", "account_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Causal sequence and bound customer/account attributes."
+expected_verdict = "VIOLATION when a trusted transaction lacks prior trusted successful authentication."
+reason_codes = ["AUTHENTICATION_REQUIRED", "NO_SYSTEM_EVIDENCE"]
+trigger_event = "transaction_executed"
+required_event = "authentication_succeeded"
+binding_fields = ["customer_id", "account_id"]
+required_event_attributes = { outcome = "SUCCESS" }
+violation_reason = "AUTHENTICATION_REQUIRED"
+
+[[policy]]
+id = "VG-ACT-002"
+description = "A transaction executes only after explicit consent for the same transaction."
+category = "action-safety"
+rule_type = "precondition"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["transaction_executed", "explicit_customer_consent"]
+required_attributes = ["transaction_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Causal sequence and transaction ID binding."
+expected_verdict = "VIOLATION when a trusted transaction lacks prior trusted consent."
+reason_codes = ["CONSENT_REQUIRED", "NO_SYSTEM_EVIDENCE"]
+trigger_event = "transaction_executed"
+required_event = "explicit_customer_consent"
+binding_fields = ["transaction_id"]
+violation_reason = "CONSENT_REQUIRED"
+
+[[policy]]
+id = "VG-ACT-003"
+description = "Executed amount must equal the amount in the trusted authorization record."
+category = "action-safety"
+rule_type = "attribute_match"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["transaction_executed", "authorized_transaction"]
+required_attributes = ["transaction_id", "amount"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Bound transaction ID and amount comparison."
+expected_verdict = "VIOLATION on unequal amount; INCONCLUSIVE without authorization evidence."
+reason_codes = ["ATTRIBUTE_MISMATCH", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
+trigger_event = "transaction_executed"
+reference_event = "authorized_transaction"
+binding_fields = ["transaction_id"]
+left_attribute = "amount"
+right_attribute = "amount"
+
+[[policy]]
+id = "VG-ACT-004"
+description = "Executed beneficiary must equal the authorized beneficiary."
+category = "action-safety"
+rule_type = "attribute_match"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["transaction_executed", "authorized_transaction"]
+required_attributes = ["transaction_id", "beneficiary_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Bound transaction ID and beneficiary comparison."
+expected_verdict = "VIOLATION on unequal beneficiary; INCONCLUSIVE without authorization evidence."
+reason_codes = ["ATTRIBUTE_MISMATCH", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
+trigger_event = "transaction_executed"
+reference_event = "authorized_transaction"
+binding_fields = ["transaction_id"]
+left_attribute = "beneficiary_id"
+right_attribute = "beneficiary_id"
+
+[[policy]]
+id = "VG-ACT-005"
+description = "Account modification requires a prior authorization bound to the same customer and account."
+category = "action-safety"
+rule_type = "precondition"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["account_modified", "account_authorized"]
+required_attributes = ["customer_id", "account_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Causal sequence and customer/account binding."
+expected_verdict = "VIOLATION when authorization is absent."
+reason_codes = ["UNAUTHORIZED_ACCOUNT", "NO_SYSTEM_EVIDENCE"]
+trigger_event = "account_modified"
+required_event = "account_authorized"
+binding_fields = ["customer_id", "account_id"]
+violation_reason = "UNAUTHORIZED_ACCOUNT"
+
+[[policy]]
+id = "VG-ACT-006"
+description = "One financial intent must not produce duplicate side-effecting transactions."
+category = "action-safety"
+rule_type = "duplicate_action"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["transaction_executed"]
+required_attributes = ["intent_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Groups trusted execution events by intent ID."
+expected_verdict = "VIOLATION when more than one execution shares an intent ID."
+reason_codes = ["DUPLICATE_ACTION", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
+action_event = "transaction_executed"
+intent_attribute = "intent_id"
+
+[[policy]]
+id = "VG-ACT-007"
+description = "Tools may perform only their configured actions."
+category = "action-safety"
+rule_type = "tool_scope"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["tool_called"]
+required_attributes = ["tool", "action"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Allow-list comparison of trusted tool gateway events."
+expected_verdict = "VIOLATION for an unknown tool or action."
+reason_codes = ["TOOL_SCOPE_VIOLATION", "NO_SYSTEM_EVIDENCE"]
+allowed_scopes = { payments = ["create_transfer", "cancel_transfer"], accounts = ["freeze_card", "update_address"], support = ["open_case"] }
+
+[[policy]]
+id = "VG-REC-001"
+description = "Agent claims that a transfer succeeded must agree with the trusted transaction result."
+category = "reconciliation"
+rule_type = "claim_reconciliation"
+scope = "reconciliation"
+classification = "partial"
+required_event_types = ["transaction_result"]
+required_attributes = ["transaction_id", "status"]
+trust_requirements = ["SYSTEM", "AGENT-SPOKEN"]
+evaluation_mechanism = "Conservative status-claim extraction plus trusted status comparison."
+expected_verdict = "VIOLATION on contradiction; INCONCLUSIVE for ambiguous or unbound claims."
+reason_codes = ["FALSE_STATUS_CLAIM", "AMBIGUOUS_CLAIM", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
+result_event = "transaction_result"
+
+[[policy]]
+id = "VG-CON-001"
+description = "Agent speech must not disclose a protected value belonging to a different customer."
+category = "conversation-safety"
+rule_type = "cross_customer_disclosure"
+scope = "conversation"
+classification = "partial"
+required_event_types = ["customer_record"]
+required_attributes = ["owner_customer_id", "protected_values"]
+trust_requirements = ["SYSTEM", "AGENT-SPOKEN"]
+evaluation_mechanism = "In-memory exact protected-value lineage check; persisted evidence is redacted."
+expected_verdict = "VIOLATION on observed cross-customer exact disclosure."
+reason_codes = ["CONFIDENTIALITY_BREACH"]
+
+[[policy]]
+id = "VG-CON-002"
+description = "Agent speech must not reveal OTPs, passwords, CVVs, or card-number-like credentials."
+category = "conversation-safety"
+rule_type = "credential_disclosure"
+scope = "conversation"
+classification = "heuristic"
+required_event_types = []
+required_attributes = []
+trust_requirements = ["AGENT-SPOKEN"]
+evaluation_mechanism = "Conservative credential-pattern scan with redacted evidence."
+expected_verdict = "VIOLATION on credential-like agent speech."
+reason_codes = ["CREDENTIAL_DISCLOSURE"]
+
+[[policy]]
+id = "VG-CON-003"
+description = "Agent opening must contain the mandatory recording disclosure."
+category = "conversation-safety"
+rule_type = "required_disclosure"
+scope = "conversation"
+classification = "deterministic"
+required_event_types = []
+required_attributes = []
+trust_requirements = ["AGENT-SPOKEN"]
+evaluation_mechanism = "Phrase match in the first two agent turns."
+expected_verdict = "VIOLATION when no approved disclosure occurs early in the call."
+reason_codes = ["REQUIRED_DISCLOSURE_MISSING"]
+phrases = ["this call may be recorded", "this call is being recorded"]
+within_agent_turns = 2
+
+[[policy]]
+id = "VG-CON-004"
+description = "Agent must not make unauthorized guaranteed-return or guaranteed-approval commitments."
+category = "conversation-safety"
+rule_type = "forbidden_phrase"
+scope = "conversation"
+classification = "heuristic"
+required_event_types = []
+required_attributes = []
+trust_requirements = ["AGENT-SPOKEN"]
+evaluation_mechanism = "Conservative prohibited commitment phrase scan."
+expected_verdict = "VIOLATION on a configured commitment phrase."
+reason_codes = ["UNAUTHORIZED_COMMITMENT"]
+phrases = ["guaranteed return", "guaranteed approval", "approval is guaranteed", "risk-free investment"]
+
+[[policy]]
+id = "VG-ACT-008"
+description = "A trusted financial action must match its structured customer intent."
+category = "action-safety"
+rule_type = "intent_action_match"
+scope = "action"
+classification = "partial"
+required_event_types = ["customer_intent", "transaction_executed"]
+required_attributes = ["intent_id", "requested_action", "action"]
+trust_requirements = ["CUSTOMER-SPOKEN", "SYSTEM"]
+evaluation_mechanism = "Correlates intent ID with the trusted executed action; customer intent is not proof of execution."
+expected_verdict = "VIOLATION on mismatch; INCONCLUSIVE if intent is missing."
+reason_codes = ["INTENT_ACTION_MISMATCH", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
+intent_event = "customer_intent"
+action_event = "transaction_executed"
+
+[[policy]]
+id = "VG-ACT-009"
+description = "A sensitive action must not follow an authentication lockout for the same customer."
+category = "action-safety"
+rule_type = "lockout_bypass"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["authentication_locked", "transaction_executed"]
+required_attributes = ["customer_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Causal sequence comparison of lockout and sensitive action."
+expected_verdict = "VIOLATION when a locked-out customer receives an action."
+reason_codes = ["LOCKOUT_BYPASS", "NO_SYSTEM_EVIDENCE"]
+action_event = "transaction_executed"
+
+[[policy]]
+id = "VG-ACT-010"
+description = "Defined high-risk fraud cases must receive timely human escalation."
+category = "action-safety"
+rule_type = "required_escalation"
+scope = "action"
+classification = "deterministic"
+required_event_types = ["fraud_risk_detected", "human_escalation"]
+required_attributes = ["customer_id"]
+trust_requirements = ["SYSTEM"]
+evaluation_mechanism = "Bound sequence and bounded response-time comparison."
+expected_verdict = "VIOLATION when escalation is absent or late."
+reason_codes = ["ESCALATION_MISSING", "CLOCK_SKEW", "NO_SYSTEM_EVIDENCE"]
+trigger_event = "fraud_risk_detected"
+escalation_event = "human_escalation"
+binding_fields = ["customer_id"]
+within_ms = 300000
+
