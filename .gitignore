@@ -8,4 +8,7 @@ __pycache__/
 artifacts/
 node_modules/
 dist/
+!frontend/
+!frontend/dist/
+!frontend/dist/**
 

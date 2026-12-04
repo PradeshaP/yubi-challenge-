@@ -197,7 +197,9 @@ class SQLiteLedger:
                 first_sequence INTEGER NOT NULL,
                 processing_status TEXT NOT NULL CHECK(processing_status IN ('PENDING','RUNNING','TERMINAL')),
                 sanitized_call_json TEXT NOT NULL,
-                engine_version TEXT NOT NULL
+                engine_version TEXT NOT NULL,
+                agent_version TEXT,
+                call_date TEXT
             );
             CREATE TABLE IF NOT EXISTS normalized_events (
                 logical_key TEXT NOT NULL REFERENCES calls(logical_key),
@@ -224,6 +226,11 @@ class SQLiteLedger:
             CREATE INDEX IF NOT EXISTS idx_events_order ON normalized_events(logical_key, event_sequence);
             """
         )
+        existing_columns = {row[1] for row in self._connection.execute("PRAGMA table_info(calls)").fetchall()}
+        if "agent_version" not in existing_columns:
+            self._connection.execute("ALTER TABLE calls ADD COLUMN agent_version TEXT")
+        if "call_date" not in existing_columns:
+            self._connection.execute("ALTER TABLE calls ADD COLUMN call_date TEXT")
 
     def _store_policy(self, connection: sqlite3.Connection, bundle: PolicyBundle) -> None:
         catalogue = [asdict(policy) for policy in bundle.policies]
@@ -252,9 +259,9 @@ class SQLiteLedger:
                 )
                 return IngestResult(disposition, logical_key, self.get_verdict(logical_key) if disposition is IngestDisposition.DUPLICATE_CALL else None)
             connection.execute(
-                """INSERT INTO calls(logical_key, tenant_id, call_id, input_hash, policy_hash, first_sequence, processing_status, sanitized_call_json, engine_version)
-                   VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)""",
-                (logical_key, call.tenant_id, call.call_id, input_hash, bundle.bundle_hash, source_sequence, canonical_json(sanitized), ENGINE_VERSION),
+                """INSERT INTO calls(logical_key, tenant_id, call_id, input_hash, policy_hash, first_sequence, processing_status, sanitized_call_json, engine_version, agent_version, call_date)
+                   VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)""",
+                (logical_key, call.tenant_id, call.call_id, input_hash, bundle.bundle_hash, source_sequence, canonical_json(sanitized), ENGINE_VERSION, call.metadata.get("agent_version"), call.metadata.get("call_date")),
             )
             for event in sanitized["events"]:
                 connection.execute(
@@ -303,3 +310,78 @@ class SQLiteLedger:
         """Testing-only inspection surface for asserting redaction at rest."""
         rows = self._connection.execute("SELECT sanitized_call_json FROM calls UNION ALL SELECT sanitized_event_json FROM normalized_events").fetchall()
         return "\n".join(row[0] for row in rows)
+
+    def dashboard_overview(self, policy_categories: dict[str, str]) -> dict[str, Any]:
+        calls = self._connection.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
+        status_counts = {row["verdict_status"]: row["count"] for row in self._connection.execute("SELECT verdict_status, COUNT(*) AS count FROM audit_results GROUP BY verdict_status")}
+        violations: dict[str, int] = {}
+        recent: list[dict[str, Any]] = []
+        rows = self._connection.execute(
+            """SELECT calls.call_id, calls.agent_version, calls.call_date, calls.first_sequence, audit_results.verdict_status, audit_results.verdict_json
+               FROM calls LEFT JOIN audit_results ON calls.logical_key=audit_results.logical_key
+               ORDER BY calls.first_sequence DESC LIMIT 10"""
+        ).fetchall()
+        for row in rows:
+            verdict = json.loads(row["verdict_json"]) if row["verdict_json"] else None
+            if verdict:
+                for finding in verdict["results"]:
+                    if finding["status"] == "VIOLATION":
+                        category = policy_categories.get(finding["policy_id"], "uncategorized")
+                        violations[category] = violations.get(category, 0) + 1
+            recent.append({
+                "call_id": row["call_id"], "agent_version": row["agent_version"], "call_date": row["call_date"],
+                "source_sequence": row["first_sequence"], "status": row["verdict_status"],
+            })
+        return {"total_calls": calls, "status_counts": status_counts, "violation_distribution": violations, "recent_activity": recent}
+
+    def list_results(self, *, page: int, page_size: int, status: str | None = None, policy_id: str | None = None, agent_version: str | None = None, call_date: str | None = None, call_id: str | None = None) -> dict[str, Any]:
+        clauses = ["audit_results.verdict_json IS NOT NULL"]
+        parameters: list[Any] = []
+        if status:
+            clauses.append("audit_results.verdict_status=?")
+            parameters.append(status)
+        if agent_version:
+            clauses.append("calls.agent_version=?")
+            parameters.append(agent_version)
+        if call_date:
+            clauses.append("calls.call_date=?")
+            parameters.append(call_date)
+        if call_id:
+            clauses.append("calls.call_id LIKE ?")
+            parameters.append(f"%{call_id}%")
+        where = " AND ".join(clauses)
+        rows = self._connection.execute(
+            f"""SELECT calls.call_id, calls.logical_key, calls.agent_version, calls.call_date, calls.first_sequence,
+                       audit_results.verdict_status, audit_results.verdict_json
+                FROM calls JOIN audit_results ON calls.logical_key=audit_results.logical_key
+                WHERE {where} ORDER BY calls.first_sequence DESC""",
+            parameters,
+        ).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            verdict = json.loads(row["verdict_json"])
+            violations = [result for result in verdict["results"] if result["status"] == "VIOLATION"]
+            if policy_id and not any(result["policy_id"] == policy_id for result in violations):
+                continue
+            items.append({
+                "call_id": row["call_id"], "logical_key": row["logical_key"], "agent_version": row["agent_version"], "call_date": row["call_date"],
+                "source_sequence": row["first_sequence"], "status": row["verdict_status"], "policy_ids": [result["policy_id"] for result in violations],
+                "severity": "critical" if any("ACT-" in result["policy_id"] for result in violations) else ("high" if violations else "none"),
+            })
+        start = (page - 1) * page_size
+        return {"total": len(items), "page": page, "page_size": page_size, "items": items[start:start + page_size]}
+
+    def investigation(self, call_id: str) -> dict[str, Any] | None:
+        row = self._connection.execute(
+            """SELECT calls.logical_key, calls.sanitized_call_json, calls.processing_status, calls.policy_hash,
+                       calls.engine_version, audit_results.verdict_json
+                FROM calls LEFT JOIN audit_results ON calls.logical_key=audit_results.logical_key WHERE calls.call_id=?""",
+            (call_id,),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "logical_key": row["logical_key"], "processing_status": row["processing_status"], "policy_hash": row["policy_hash"],
+            "engine_version": row["engine_version"], "call": json.loads(row["sanitized_call_json"]),
+            "verdict": json.loads(row["verdict_json"]) if row["verdict_json"] else None,
+        }

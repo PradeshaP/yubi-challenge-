@@ -1,0 +1,16 @@
+{
+  "batch_amortized_latency_ms": {
+    "average": 11.433810216,
+    "p50": 11.064781,
+    "p95": 16.638865,
+    "p99": 16.638865
+  },
+  "dataset_size": 1000,
+  "durable_batch_size": 128,
+  "elapsed_seconds": 11.6447203,
+  "engine_mode": "single-process SQLite WAL",
+  "memory_measurement_enabled": true,
+  "peak_tracemalloc_bytes": 3128095,
+  "seed": 20261204,
+  "throughput_calls_per_second": 85.87582820688274
+}

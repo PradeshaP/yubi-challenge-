@@ -14,7 +14,13 @@ test = [
   "pytest==8.3.5",
   "hypothesis==6.122.3",
 ]
-
+api = [
+  "fastapi==0.115.12",
+  "uvicorn==0.34.0",
+]
+api-test = [
+  "httpx==0.28.1",
+]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
