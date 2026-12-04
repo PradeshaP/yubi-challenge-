@@ -23,15 +23,15 @@ The core has separate conversation, action, and reconciliation planes. Policy ru
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
-The catalogue contains 15 invariants covering authentication, consent, attribute matching, tool scope, duplicate actions, confidentiality, credentials, disclosure, commitments, reconciliation, lockouts, and escalation. Missing system evidence yields INCONCLUSIVE, never PASS.
+The catalogue contains 15 invariants covering authentication, consent, attribute matching, tool scope, duplicate actions, confidentiality, credentials, disclosure, commitments, reconciliation, lockouts, and escalation. Missing system evidence yields INCONCLUSIVE, never PASS. SQLite WAL stores one verdict per logical call; duplicate delivery is idempotent, conflicting same-ID payloads are rejected, and restart recovery requires source replay without persisting raw protected data.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
-Pending Milestone 2 measurement. No benchmark numbers are claimed in this draft.
+A measured 1,000-call synthetic SQLite WAL run on this workstation (Python 3.10, seed 20261204, durable batch 128, tracemalloc enabled) completed in 11.645 seconds: 85.876 calls/sec, 3,128,095-byte peak traced memory, and batch-amortized p50/p95/p99 of 11.065/16.639/16.639 ms. Development and held-out synthetic results are reported separately; no real-world accuracy claim is made.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
-Deterministic local rules favor reproducibility and explainability over broad semantic coverage. SQLite-ledger and 10x-scale trade-offs are pending Milestone 2.
+Deterministic local rules favor reproducibility and explainability over broad semantic coverage. SQLite is simple but single-writer; at 10x load, shard by logical call key and implement the existing Ledger interface with PostgreSQL plus per-shard outboxes and order restoration.
 
 ## 8. AI Assistance Audit Log
 
