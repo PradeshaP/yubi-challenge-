@@ -15,3 +15,9 @@ def test_dashboard_source_uses_safe_react_rendering_and_real_api_routes():
 
 def test_dashboard_build_output_exists_after_verified_build():
     assert (ROOT / "frontend" / "dist" / "index.html").exists()
+
+
+def test_dashboard_build_includes_the_declared_favicon():
+    source = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert 'href="/favicon.svg"' in source
+    assert (ROOT / "frontend" / "dist" / "favicon.svg").exists()

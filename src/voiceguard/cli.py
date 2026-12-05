@@ -22,6 +22,7 @@ def _audit(arguments: argparse.Namespace) -> int:
     output_lines: list[str] = []
     records: list[dict] = []
     predictions: list[dict] = []
+    processed_count = 0
     ledger = SQLiteLedger(arguments.ledger, os.environ.get("VOICEGUARD_HMAC_KEY", "voiceguard-development-key"))
     try:
         pipeline = AuditPipeline(bundle, ledger)
@@ -29,7 +30,25 @@ def _audit(arguments: argparse.Namespace) -> int:
             for line_number, line in enumerate(source, start=1):
                 if not line.strip():
                     continue
-                raw = json.loads(line)
+                processed_count += 1
+                try:
+                    raw = json.loads(line)
+                except json.JSONDecodeError as error:
+                    output_lines.append(canonical_json({
+                        "delivery_id": f"line-{line_number}",
+                        "source_sequence": line_number,
+                        "status": "INCONCLUSIVE",
+                        "input_errors": [{"code": "INVALID_JSON", "message": str(error)}],
+                    }))
+                    continue
+                if not isinstance(raw, dict):
+                    output_lines.append(canonical_json({
+                        "delivery_id": f"line-{line_number}",
+                        "source_sequence": line_number,
+                        "status": "INCONCLUSIVE",
+                        "input_errors": [{"code": "INVALID_ENVELOPE", "message": "each JSONL line must be an object"}],
+                    }))
+                    continue
                 records.append(raw)
                 try:
                     processed = pipeline.process(raw)
@@ -58,7 +77,7 @@ def _audit(arguments: argparse.Namespace) -> int:
         metrics_path = Path(arguments.metrics)
         metrics_path.parent.mkdir(parents=True, exist_ok=True)
         metrics_path.write_text(json.dumps(metrics_as_json(calculate_policy_metrics(records, predictions)), sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    print(f"processed {len(records)} deliveries; emitted {len(output_lines)} new results; wrote {arguments.output}")
+    print(f"processed {processed_count} deliveries; emitted {len(output_lines)} new results; wrote {arguments.output}")
     return 0
 
 

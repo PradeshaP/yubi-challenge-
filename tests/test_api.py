@@ -35,3 +35,28 @@ def test_api_policy_catalogue_is_read_only_and_machine_derived():
     assert response.status_code == 200
     assert len(response.json()["policies"]) == 15
     assert client.post("/api/policies").status_code == 405
+
+
+def test_api_sample_audit_persists_real_results_and_is_idempotent(tmp_path, monkeypatch):
+    """The dashboard action must use the normal pipeline, not mock response data."""
+    import voiceguard.api as api
+
+    database = tmp_path / "sample.sqlite3"
+    monkeypatch.setattr(api, "LEDGER_PATH", database)
+    client = TestClient(api.app)
+
+    first = client.post("/api/audits/sample")
+    assert first.status_code == 200
+    assert first.json() == {"processed": 2, "emitted": 2}
+    assert client.get("/api/overview").json()["total_calls"] == 2
+
+    listing = client.get("/api/results?page=1&page_size=1")
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 2
+    assert len(listing.json()["items"]) == 1
+    statuses = {item["status"] for item in client.get("/api/results?page=1&page_size=20").json()["items"]}
+    assert statuses == {"PASS", "VIOLATION"}
+
+    repeat = client.post("/api/audits/sample")
+    assert repeat.status_code == 200
+    assert repeat.json() == {"processed": 2, "emitted": 0}
