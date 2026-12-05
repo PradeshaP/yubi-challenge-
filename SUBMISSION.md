@@ -6,7 +6,7 @@
 
 **GitHub Repository Link:** https://github.com/PradeshaP/yubi-challenge-
 
-**Target Commit Hash:**ca317bb20a3823803d22259031e9e0db767587a1.
+**Target Commit Hash:** ca317bb20a3823803d22259031e9e0db767587a1.
 
 ## 1. Problem Definition
 
