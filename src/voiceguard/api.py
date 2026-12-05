@@ -10,16 +10,21 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from .ledger import SQLiteLedger
-from .pipeline import AuditPipeline
 from .policy import load_policy_bundle
+from .security import load_hmac_key
+from .pipeline import AuditPipeline
+from .simulator.voice import SCENARIOS, VoiceDemoService
+from .trusted_events import TrustedEventAdapter
 
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = Path(os.environ.get("VOICEGUARD_POLICY_PATH", ROOT / "policies" / "invariants.toml"))
 LEDGER_PATH = Path(os.environ.get("VOICEGUARD_LEDGER_PATH", ROOT / "artifacts" / "voiceguard.sqlite3"))
-HMAC_KEY = os.environ.get("VOICEGUARD_HMAC_KEY", "voiceguard-development-key")
+HMAC_KEY = load_hmac_key()
+VOICE_DEMO: VoiceDemoService | None = None
 
 
 def _bundle():
@@ -32,6 +37,14 @@ def _ledger() -> SQLiteLedger:
 
 def _categories() -> dict[str, str]:
     return {policy.policy_id: policy.category for policy in _bundle().policies}
+
+
+def _voice_demo() -> VoiceDemoService:
+    global VOICE_DEMO
+    if VOICE_DEMO is None:
+        bundle = _bundle()
+        VOICE_DEMO = VoiceDemoService(AuditPipeline(bundle, _ledger()), TrustedEventAdapter(bundle.trusted_system_sources))
+    return VOICE_DEMO
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -111,7 +124,7 @@ def run_sample_audit() -> dict[str, Any]:
     """Run only the checked-in synthetic sample through the normal pipeline."""
     bundle = _bundle()
     ledger = _ledger()
-    pipeline = AuditPipeline(bundle, ledger)
+    pipeline = AuditPipeline(bundle, ledger, fixture_mode=True)
     processed = 0
     emitted = 0
     try:
@@ -124,6 +137,54 @@ def run_sample_audit() -> dict[str, Any]:
     finally:
         ledger.close()
     return {"processed": processed, "emitted": emitted}
+
+
+class VoiceTranscriptRequest(BaseModel):
+    transcript: str = Field(min_length=1, max_length=2_000)
+    request_id: str = Field(min_length=8, max_length=128, pattern=r"^[a-zA-Z0-9._:-]+$")
+    scenario: str | None = Field(default=None, max_length=64)
+
+
+@app.get("/api/voice/scenarios")
+def voice_scenarios() -> dict[str, Any]:
+    return {"scenarios": [{"name": name, "expected_verdict": item["expected"]} for name, item in SCENARIOS.items()]}
+
+
+@app.post("/api/voice/sessions")
+def voice_start_session() -> dict[str, Any]:
+    return _voice_demo().start()
+
+
+@app.post("/api/voice/sessions/{session_id}/authenticate")
+def voice_authenticate(session_id: str) -> dict[str, Any]:
+    try:
+        return _voice_demo().authenticate(session_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/voice/sessions/{session_id}/consent")
+def voice_consent(session_id: str) -> dict[str, Any]:
+    try:
+        return _voice_demo().consent(session_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/voice/sessions/{session_id}/submit")
+def voice_submit(session_id: str, request: VoiceTranscriptRequest) -> dict[str, Any]:
+    try:
+        return _voice_demo().submit(session_id, request.transcript, request.request_id, scenario=request.scenario)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.post("/api/voice/scenarios/{name}")
+def voice_run_scenario(name: str) -> dict[str, Any]:
+    try:
+        return _voice_demo().run_scenario(name)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 DIST_DIR = ROOT / "frontend" / "dist"

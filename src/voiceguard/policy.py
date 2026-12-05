@@ -12,7 +12,7 @@ try:  # Python 3.12 runtime uses tomllib; tomli keeps local Python 3.10 test run
 except ModuleNotFoundError:  # pragma: no cover - only exercised on Python <3.11
     import tomli as tomllib
 
-from .models import canonical_json
+from .models import ReasonCode, canonical_json
 
 
 RULE_TYPES = {
@@ -30,6 +30,22 @@ RULE_TYPES = {
     "required_escalation",
 }
 CLASSIFICATIONS = {"deterministic", "heuristic", "partial"}
+SCOPES = {"conversation", "action", "reconciliation"}
+TRUST_LEVELS = {"SYSTEM", "AGENT-SPOKEN", "CUSTOMER-SPOKEN"}
+_RULE_REQUIRED_CONFIG: dict[str, tuple[str, ...]] = {
+    "precondition": ("trigger_event", "required_event", "binding_fields", "violation_reason"),
+    "attribute_match": ("trigger_event", "reference_event", "binding_fields", "left_attribute", "right_attribute"),
+    "duplicate_action": ("action_event",),
+    "tool_scope": ("allowed_scopes",),
+    "claim_reconciliation": ("result_event",),
+    "cross_customer_disclosure": (),
+    "credential_disclosure": (),
+    "required_disclosure": ("phrases",),
+    "forbidden_phrase": ("phrases",),
+    "intent_action_match": ("intent_event", "action_event"),
+    "lockout_bypass": ("action_event",),
+    "required_escalation": ("trigger_event", "escalation_event", "within_ms"),
+}
 
 
 class PolicyLintError(ValueError):
@@ -104,11 +120,35 @@ def _lint(raw: dict[str, Any]) -> list[str]:
             errors.append(f"{label} uses unsupported rule_type {policy['rule_type']!r}")
         if policy["classification"] not in CLASSIFICATIONS:
             errors.append(f"{label} has unsupported classification")
-        if policy["scope"] not in {"conversation", "action", "reconciliation"}:
+        if policy["scope"] not in SCOPES:
             errors.append(f"{label} has unsupported scope")
         for field in ("required_event_types", "required_attributes", "trust_requirements", "reason_codes"):
             if not isinstance(policy[field], list) or not all(isinstance(value, str) for value in policy[field]):
                 errors.append(f"{label}.{field} must be a list of strings")
+        if isinstance(policy.get("trust_requirements"), list) and any(item not in TRUST_LEVELS for item in policy["trust_requirements"]):
+            errors.append(f"{label}.trust_requirements contains an unsupported trust level")
+        if isinstance(policy.get("reason_codes"), list) and any(item not in {reason.value for reason in ReasonCode} for item in policy["reason_codes"]):
+            errors.append(f"{label}.reason_codes contains an unsupported reason code")
+        for key in _RULE_REQUIRED_CONFIG.get(policy.get("rule_type"), ()):
+            if key not in policy:
+                errors.append(f"{label} missing rule configuration {key}")
+        for key in ("trigger_event", "required_event", "reference_event", "action_event", "intent_event", "escalation_event", "result_event", "left_attribute", "right_attribute", "violation_reason"):
+            if key in policy and not isinstance(policy[key], str):
+                errors.append(f"{label}.{key} must be a string")
+        if "binding_fields" in policy and (not isinstance(policy["binding_fields"], list) or not all(isinstance(item, str) and item for item in policy["binding_fields"])):
+            errors.append(f"{label}.binding_fields must be a list of non-empty strings")
+        if policy["rule_type"] in {"required_disclosure", "forbidden_phrase"}:
+            phrases = policy.get("phrases")
+            if not isinstance(phrases, list) or not phrases or not all(isinstance(item, str) and item.strip() for item in phrases):
+                errors.append(f"{label}.phrases must be a non-empty list of strings")
+        if policy["rule_type"] == "tool_scope":
+            scopes = policy.get("allowed_scopes")
+            if not isinstance(scopes, dict) or not scopes or not all(isinstance(name, str) and isinstance(actions, list) and actions and all(isinstance(action, str) and action for action in actions) for name, actions in scopes.items()):
+                errors.append(f"{label}.allowed_scopes must map non-empty tool names to non-empty action lists")
+        if policy["rule_type"] == "required_escalation":
+            threshold = policy.get("within_ms")
+            if not isinstance(threshold, int) or threshold <= 0:
+                errors.append(f"{label}.within_ms must be a positive integer")
         if policy["rule_type"] == "precondition" and policy.get("trigger_event") == policy.get("required_event"):
             errors.append(f"{label} is unreachable: trigger_event equals required_event")
         if policy["rule_type"] == "required_disclosure":

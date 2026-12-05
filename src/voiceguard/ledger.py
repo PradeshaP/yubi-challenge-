@@ -21,6 +21,7 @@ from typing import Any, Iterator, Protocol
 from . import ENGINE_VERSION
 from .models import Call, CallVerdict, canonical_json
 from .policy import PolicyBundle
+from .security import load_hmac_key, validate_hmac_key
 
 
 class IngestDisposition(str, Enum):
@@ -55,9 +56,7 @@ class StorageSanitizer:
     """Masks raw credential text and HMACs structured protected values before storage."""
 
     def __init__(self, hmac_key: str) -> None:
-        if not hmac_key:
-            raise ValueError("an HMAC key is required for deterministic protected-value storage")
-        self._key = hmac_key.encode("utf-8")
+        self._key = validate_hmac_key(hmac_key).encode("utf-8")
 
     def fingerprint(self, value: Any) -> str:
         payload = canonical_json(value).encode("utf-8")
@@ -137,13 +136,13 @@ class SQLiteLedger:
     evaluation happens outside it; a restart requeues RUNNING work safely.
     """
 
-    def __init__(self, path: str | Path, hmac_key: str = "voiceguard-development-key") -> None:
+    def __init__(self, path: str | Path, hmac_key: str | None = None) -> None:
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._lock = threading.RLock()
-        self._sanitizer = StorageSanitizer(hmac_key)
+        self._sanitizer = StorageSanitizer(load_hmac_key(configured_key=hmac_key))
         self._connection.execute("PRAGMA journal_mode=WAL")
         self._connection.execute("PRAGMA synchronous=FULL")
         self._connection.execute("PRAGMA foreign_keys=ON")

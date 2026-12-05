@@ -1,0 +1,63 @@
+{
+  "command": "PYTHONPATH=src python -m voiceguard.cli benchmark --policies policies/invariants.toml --ledger <fresh-temporary-ledger> --output <temporary-output> --count 1000 --seed 20261204 --batch-size 128",
+  "environment": {
+    "cpu": "Intel(R) Core(TM) i5-10310U CPU @ 1.70GHz (8 WSL-visible CPUs)",
+    "os": "Ubuntu 24.04 under WSL 2; Linux 6.18.58.1-microsoft-standard-WSL2",
+    "python_version": "3.12.11",
+    "storage": "fresh SQLite WAL ledger in the WSL user home directory"
+  },
+  "median": {
+    "batch_amortized_latency_ms": {
+      "average": 9.458100056,
+      "p50": 9.382483,
+      "p95": 13.382622,
+      "p99": 13.382622
+    },
+    "elapsed_seconds": 9.661051068,
+    "peak_tracemalloc_bytes": 2697608,
+    "throughput_calls_per_second": 103.50840637953658
+  },
+  "runs": [
+    {
+      "batch_amortized_latency_ms": {
+        "average": 9.997170232,
+        "p50": 9.590192,
+        "p95": 13.966243,
+        "p99": 13.966243
+      },
+      "elapsed_seconds": 10.229504293,
+      "peak_tracemalloc_bytes": 2697608,
+      "throughput_calls_per_second": 97.75644756161793
+    },
+    {
+      "batch_amortized_latency_ms": {
+        "average": 8.54774008,
+        "p50": 7.64074,
+        "p95": 13.382622,
+        "p99": 13.382622
+      },
+      "elapsed_seconds": 8.726452782,
+      "peak_tracemalloc_bytes": 2697608,
+      "throughput_calls_per_second": 114.5940996853491
+    },
+    {
+      "batch_amortized_latency_ms": {
+        "average": 9.458100056,
+        "p50": 9.382483,
+        "p95": 10.170616,
+        "p99": 10.170616
+      },
+      "elapsed_seconds": 9.661051068,
+      "peak_tracemalloc_bytes": 2697608,
+      "throughput_calls_per_second": 103.50840637953658
+    }
+  ],
+  "settings": {
+    "dataset_size": 1000,
+    "durable_batch_size": 128,
+    "engine_mode": "single-process SQLite WAL",
+    "memory_measurement_enabled": true,
+    "seed": 20261204
+  },
+  "statement": "All runs are host-specific reproducibility measurements, not universal throughput guarantees."
+}

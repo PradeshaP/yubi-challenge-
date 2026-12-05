@@ -1,9 +1,9 @@
 # [Problem 4 — AI Voice Agent Safety & Invariant Verification]
 
-**Candidate Name:** [Full Name]  
-**Institution & Roll Identifier:** [College Name | Roll Number]  
-**GitHub Repository Link:** [URL]  
-**Target Commit Hash:** [Exact 7-to-40 character SHA]
+**Candidate Name:** Pradesha P
+**Institution & Roll Identifier:** Madras Institute of Technology, Anna University, Chennai | 2023503054
+**GitHub Repository Link:** https://github.com/PradeshaP/yubi-challenge-
+**Target Commit Hash:** Provided with the coordinator submission; a commit cannot embed its own SHA.
 
 ## 1. Problem Definition
 
@@ -15,11 +15,11 @@ A call is schema-validated, normalized, evaluated against immutable TOML policie
 
 ## 3. User Interface Design wherever applicable
 
-The React dashboard is a read-only FastAPI client over the ledger. It shows actual counts, filters/pagination, masked investigation timelines, active policies, and measured artifacts. It can run only checked-in synthetic samples; policy editing and data upload are intentionally excluded.
+The React dashboard is a read-only FastAPI client over the ledger. It shows actual counts, filters/pagination, masked investigation timelines, active policies, measured artifacts, and a fictional browser voice demo. The demo supports editable browser-native speech-to-text where available, text fallback, optional browser TTS, deterministic scenario playback, and an opt-in server-side LLM for response wording; it is not a real bank or production voice-agent integration.
 
 ## 4. System Architecture & Technical Approach
 
-The framework separates conversation safety, action safety, and claim/system reconciliation. Only allow-listed SYSTEM sources prove operational events; AGENT-SPOKEN and CUSTOMER-SPOKEN evidence cannot. Rule operators bind attributes and sequence/causal context. SQLite WAL implements the Ledger interface; React/FastAPI are adapters outside the deterministic core.
+The framework separates conversation safety, action safety, and claim/system reconciliation. Only allow-listed server-side SYSTEM sources prove operational events; AGENT-SPOKEN and CUSTOMER-SPOKEN evidence cannot. An optional LLM may phrase agent text but cannot create events, select outcomes, or assign verdicts. Rule operators bind attributes and sequence/causal context. SQLite WAL implements the Ledger interface; React/FastAPI and a fictional voice/banking demo are adapters outside the deterministic core, not a real payment integration.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
@@ -27,7 +27,7 @@ The 15-invariant catalogue covers authentication, consent, authorization, amount
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
-A real 1,000-call synthetic SQLite-WAL run (Python 3.10, seed 20261204, durable batch 128, tracemalloc enabled) took 11.645 seconds: 85.876 calls/sec, 3,128,095 peak traced bytes, and batch-amortized p50/p95/p99 of 11.065/16.639/16.639 ms. Development and held-out synthetic results are separate. INCONCLUSIVE counts as a known-violation recall miss and is reported separately. No real-world accuracy is claimed.
+Three fresh 1,000-call synthetic SQLite-WAL runs on CPython 3.12.11 / Ubuntu 24.04 WSL 2 (seed 20261204, durable batch 128, tracemalloc enabled) measured 97.756, 114.594, and 103.508 calls/sec. The median was 9.661 seconds and 103.508 calls/sec, with batch-amortized p50/p95/p99 latency of 9.382/13.383/13.383 ms. These are host-specific reproducibility measurements; the prior Python 3.10 M2 artifact is historical, not universal. Development and held-out synthetic results are separate. INCONCLUSIVE counts as a known-violation recall miss and is reported separately. No real-world accuracy is claimed.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
@@ -35,4 +35,4 @@ Deterministic local rules favor reproducibility, offline execution, and explaina
 
 ## 8. AI Assistance Audit Log
 
-Codex AI assistant used for implementation. Real incidents: (1) `pdftotext` was unavailable, so rendered PDF pages were inspected. (2) CLI output initially failed for a missing parent directory; creation was added. (3) a claim parser stripped `TXN-` and returned LOG_GAP; a regression test corrected it. (4) an initial linter fixture repeated TOML globals and tested parser failure instead; the fixture was corrected. (5) the host lacked Docker, so Docker verification is explicitly unverified. (6) API optional dependencies were accidentally inserted twice in TOML; pytest exposed the parse error and the duplicate was removed. (7) final lock commands ran from `frontend`, so relative Python lock paths failed; they were rerun from the repository root. No fabricated incidents are included.
+Codex AI assistant used for implementation. Real incidents: (1) `pdftotext` was unavailable, so rendered PDF pages were inspected. (2) CLI output initially failed for a missing parent directory; creation was added. (3) a claim parser stripped `TXN-` and returned LOG_GAP; a regression test corrected it. (4) an initial linter fixture repeated TOML globals and tested parser failure instead; the fixture was corrected. (5) API optional dependencies were accidentally inserted twice in TOML; pytest exposed the parse error and the duplicate was removed. (6) final lock commands ran from `frontend`, so relative Python lock paths failed; they were rerun from the repository root. (7) the voice simulator initially dereferenced scenario-only data and used a display beneficiary name that contradicted its trusted ID; tests exposed both defects and focused fixes corrected them. (8) `npm audit` initially could not reach its advisory endpoint; its successful rerun reported zero vulnerabilities. No fabricated incidents are included.

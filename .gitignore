@@ -11,4 +11,7 @@ dist/
 !frontend/
 !frontend/dist/
 !frontend/dist/**
+.env
+.env.*
+!.env.example
 

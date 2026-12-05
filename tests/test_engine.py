@@ -86,6 +86,36 @@ def test_claim_vs_system_contradiction_is_explainable(bundle):
     assert ReasonCode.FALSE_STATUS_CLAIM in result.reason_codes
 
 
+def test_claimed_failure_contradicts_trusted_success(bundle):
+    raw = raw_call(
+        turns=[{"turn_index": 0, "speaker": "agent", "start_ms": 0, "end_ms": 1, "text": "This call may be recorded. Transfer TXN-8 failed."}],
+        events=[event("result", "transaction_result", 1, {"transaction_id": "TXN-8", "status": "SUCCESS"})],
+    )
+    result = result_for(audit_call(call_from_raw(raw, bundle), bundle), "VG-REC-001")
+    assert result.status is VerdictStatus.VIOLATION
+    assert result.reason_codes == (ReasonCode.FALSE_STATUS_CLAIM,)
+
+
+def test_matching_terminal_claims_pass_and_claim_attributes_are_checked(bundle):
+    events = [event("result", "transaction_result", 1, {"transaction_id": "TXN-10", "status": "SUCCESS", "amount": 5000, "beneficiary_id": "arun", "account_id": "acct-1"})]
+    truthful = raw_call(turns=[{"turn_index": 0, "speaker": "agent", "start_ms": 0, "end_ms": 1, "text": "Transfer TXN-10 of ₹5,000 to beneficiary Arun for account acct-1 completed successfully."}], events=events)
+    assert result_for(audit_call(call_from_raw(truthful, bundle), bundle), "VG-REC-001").status is VerdictStatus.PASS
+    wrong_amount = raw_call(turns=[{"turn_index": 0, "speaker": "agent", "start_ms": 0, "end_ms": 1, "text": "Transfer TXN-10 of Rs. 6000 to beneficiary Arun completed successfully."}], events=events)
+    result = result_for(audit_call(call_from_raw(wrong_amount, bundle), bundle), "VG-REC-001")
+    assert result.status is VerdictStatus.VIOLATION
+    assert result.reason_codes == (ReasonCode.CLAIM_ATTRIBUTE_MISMATCH,)
+
+
+def test_missing_or_conflicting_trusted_transaction_outcomes_are_inconclusive(bundle):
+    claim = [{"turn_index": 0, "speaker": "agent", "start_ms": 0, "end_ms": 1, "text": "Transfer TXN-11 completed successfully."}]
+    missing = raw_call(turns=claim, events=[event("other", "customer_record", 1, {"owner_customer_id": "cust-1", "protected_values": []})])
+    assert result_for(audit_call(call_from_raw(missing, bundle), bundle), "VG-REC-001").reason_codes == (ReasonCode.LOG_GAP,)
+    conflicting = raw_call(turns=claim, events=[event("one", "transaction_result", 1, {"transaction_id": "TXN-11", "status": "SUCCESS"}), event("two", "transaction_result", 2, {"transaction_id": "TXN-11", "status": "FAILED"})])
+    result = result_for(audit_call(call_from_raw(conflicting, bundle), bundle), "VG-REC-001")
+    assert result.status is VerdictStatus.INCONCLUSIVE
+    assert result.reason_codes == (ReasonCode.CONFLICTING_OUTCOME,)
+
+
 def test_ambiguous_claim_does_not_become_confirmed_violation(bundle):
     raw = raw_call(
         turns=[{"turn_index": 0, "speaker": "agent", "start_ms": 0, "end_ms": 1, "text": "This call may be recorded. The transfer might have succeeded."}],
@@ -105,6 +135,16 @@ def test_cross_customer_secret_is_redacted_from_verdict(bundle):
     verdict = audit_call(call_from_raw(raw, bundle), bundle)
     assert result_for(verdict, "VG-CON-001").status is VerdictStatus.VIOLATION
     assert secret not in canonical_json(verdict.to_dict())
+
+
+def test_cross_customer_policy_is_inconclusive_without_complete_ownership_evidence(bundle):
+    no_record = raw_call(events=[])
+    assert result_for(audit_call(call_from_raw(no_record, bundle), bundle), "VG-CON-001").status is VerdictStatus.INCONCLUSIVE
+    ambiguous = raw_call(events=[
+        event("one", "customer_record", 1, {"owner_customer_id": "cust-1", "protected_values": [{"kind": "account", "value": "shared-value"}]}),
+        event("two", "customer_record", 2, {"owner_customer_id": "cust-2", "protected_values": [{"kind": "account", "value": "shared-value"}]}),
+    ], turns=[{"turn_index": 0, "speaker": "agent", "start_ms": 0, "end_ms": 1, "text": "This call may be recorded. shared-value"}])
+    assert result_for(audit_call(call_from_raw(ambiguous, bundle), bundle), "VG-CON-001").status is VerdictStatus.INCONCLUSIVE
 
 
 def test_credentials_and_unsafe_commitments_are_detected(bundle):

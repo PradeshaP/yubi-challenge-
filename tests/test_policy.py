@@ -47,3 +47,18 @@ phrases=['same phrase']
     policy_file.write_text(header + policy.format(id="one", kind="required_disclosure") + policy.format(id="two", kind="forbidden_phrase"), encoding="utf-8")
     with pytest.raises(PolicyLintError, match="contradictory"):
         load_policy_bundle(policy_file)
+
+
+def test_linter_rejects_missing_or_invalid_rule_configuration(tmp_path):
+    policy_file = tmp_path / "invalid-config.toml"
+    policy_file.write_text(
+        "bundle_version='x'\ntrusted_system_sources=['tool-gateway']\n"
+        "[[policy]]\nid='P1'\ndescription='x'\ncategory='x'\nrule_type='required_escalation'\nscope='action'\n"
+        "classification='deterministic'\nrequired_event_types=[]\nrequired_attributes=[]\ntrust_requirements=['SYSTEM']\n"
+        "evaluation_mechanism='x'\nexpected_verdict='x'\nreason_codes=['NOT_A_REASON']\ntrigger_event='risk'\nescalation_event='human'\nwithin_ms=0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(PolicyLintError) as raised:
+        load_policy_bundle(policy_file)
+    assert any("unsupported reason code" in error for error in raised.value.errors)
+    assert any("within_ms" in error for error in raised.value.errors)

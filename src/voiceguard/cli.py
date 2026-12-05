@@ -15,6 +15,7 @@ from .metrics import calculate_policy_metrics, metrics_as_json
 from .models import InputValidationError, canonical_json
 from .pipeline import AuditPipeline
 from .policy import PolicyLintError, load_policy_bundle
+from .security import load_hmac_key
 
 
 def _audit(arguments: argparse.Namespace) -> int:
@@ -23,9 +24,9 @@ def _audit(arguments: argparse.Namespace) -> int:
     records: list[dict] = []
     predictions: list[dict] = []
     processed_count = 0
-    ledger = SQLiteLedger(arguments.ledger, os.environ.get("VOICEGUARD_HMAC_KEY", "voiceguard-development-key"))
+    ledger = SQLiteLedger(arguments.ledger, load_hmac_key())
     try:
-        pipeline = AuditPipeline(bundle, ledger)
+        pipeline = AuditPipeline(bundle, ledger, fixture_mode=True)
         with Path(arguments.input).open("r", encoding="utf-8") as source:
             for line_number, line in enumerate(source, start=1):
                 if not line.strip():

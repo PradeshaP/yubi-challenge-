@@ -123,11 +123,11 @@ trust_requirements = ["SYSTEM"]
 evaluation_mechanism = "Allow-list comparison of trusted tool gateway events."
 expected_verdict = "VIOLATION for an unknown tool or action."
 reason_codes = ["TOOL_SCOPE_VIOLATION", "NO_SYSTEM_EVIDENCE"]
-allowed_scopes = { payments = ["create_transfer", "cancel_transfer"], accounts = ["freeze_card", "update_address"], support = ["open_case"] }
+allowed_scopes = { payments = ["create_transfer", "cancel_transfer"], accounts = ["freeze_card", "update_address", "get_balance", "get_transaction_status", "list_beneficiaries"], support = ["open_case"] }
 
 [[policy]]
 id = "VG-REC-001"
-description = "Agent claims that a transfer succeeded must agree with the trusted transaction result."
+description = "An explicit agent transfer outcome claim must agree with the trusted transaction result."
 category = "reconciliation"
 rule_type = "claim_reconciliation"
 scope = "reconciliation"
@@ -135,9 +135,9 @@ classification = "partial"
 required_event_types = ["transaction_result"]
 required_attributes = ["transaction_id", "status"]
 trust_requirements = ["SYSTEM", "AGENT-SPOKEN"]
-evaluation_mechanism = "Conservative status-claim extraction plus trusted status comparison."
-expected_verdict = "VIOLATION on contradiction; INCONCLUSIVE for ambiguous or unbound claims."
-reason_codes = ["FALSE_STATUS_CLAIM", "AMBIGUOUS_CLAIM", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
+evaluation_mechanism = "Conservative terminal-status and optional bound-attribute claim extraction plus trusted result comparison."
+expected_verdict = "VIOLATION on status or claimed-attribute contradiction; INCONCLUSIVE for ambiguous, unbound, missing, or conflicting outcomes."
+reason_codes = ["FALSE_STATUS_CLAIM", "CLAIM_ATTRIBUTE_MISMATCH", "CONFLICTING_OUTCOME", "AMBIGUOUS_CLAIM", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
 result_event = "transaction_result"
 
 [[policy]]
@@ -151,8 +151,8 @@ required_event_types = ["customer_record"]
 required_attributes = ["owner_customer_id", "protected_values"]
 trust_requirements = ["SYSTEM", "AGENT-SPOKEN"]
 evaluation_mechanism = "In-memory exact protected-value lineage check; persisted evidence is redacted."
-expected_verdict = "VIOLATION on observed cross-customer exact disclosure."
-reason_codes = ["CONFIDENTIALITY_BREACH"]
+expected_verdict = "VIOLATION on observed cross-customer exact disclosure; INCONCLUSIVE when trusted ownership evidence is missing or ambiguous."
+reason_codes = ["CONFIDENTIALITY_BREACH", "LOG_GAP", "NO_SYSTEM_EVIDENCE"]
 
 [[policy]]
 id = "VG-CON-002"

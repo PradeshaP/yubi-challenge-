@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from voiceguard.ledger import IngestDisposition, SQLiteLedger
+from voiceguard.models import InputValidationError
 from voiceguard.pipeline import AuditPipeline, BoundedReorderBuffer
 
 from conftest import raw_call
@@ -16,7 +17,7 @@ def envelope(delivery_id: str, sequence: int, call: dict) -> dict:
 
 def test_sqlite_ledger_uses_wal_and_idempotent_call_identity(tmp_path, bundle):
     database = tmp_path / "ledger.sqlite3"
-    pipeline = AuditPipeline(bundle, SQLiteLedger(database, "test-key"))
+    pipeline = AuditPipeline(bundle, SQLiteLedger(database, "test-key"), fixture_mode=True)
     raw = raw_call("same-call")
     first = pipeline.process(envelope("delivery-1", 1, raw))
     repeat_delivery = pipeline.process(envelope("delivery-1", 1, raw))
@@ -30,7 +31,7 @@ def test_sqlite_ledger_uses_wal_and_idempotent_call_identity(tmp_path, bundle):
 
 
 def test_identical_content_with_different_call_id_is_not_deduplicated(tmp_path, bundle):
-    pipeline = AuditPipeline(bundle, SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key"))
+    pipeline = AuditPipeline(bundle, SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key"), fixture_mode=True)
     first = pipeline.process(envelope("delivery-a", 1, raw_call("call-a")))
     second = pipeline.process(envelope("delivery-b", 2, raw_call("call-b")))
     assert first.emitted and second.emitted
@@ -39,7 +40,7 @@ def test_identical_content_with_different_call_id_is_not_deduplicated(tmp_path, 
 
 def test_bounded_batch_commits_multiple_calls_before_results_are_emitted(tmp_path, bundle):
     ledger = SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key")
-    pipeline = AuditPipeline(bundle, ledger)
+    pipeline = AuditPipeline(bundle, ledger, fixture_mode=True)
     results = pipeline.process_batch([
         envelope("delivery-a", 1, raw_call("call-a")),
         envelope("delivery-b", 2, raw_call("call-b")),
@@ -51,7 +52,7 @@ def test_bounded_batch_commits_multiple_calls_before_results_are_emitted(tmp_pat
 
 def test_conflicting_payload_for_same_call_id_is_not_overwritten(tmp_path, bundle):
     ledger = SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key")
-    pipeline = AuditPipeline(bundle, ledger)
+    pipeline = AuditPipeline(bundle, ledger, fixture_mode=True)
     first = raw_call("call-1")
     changed = raw_call("call-1")
     changed["turns"][0]["text"] = "This call may be recorded, but this is a changed payload."
@@ -75,7 +76,7 @@ def test_crash_recovery_requeues_running_call_and_completes_on_source_replay(tmp
     first_ledger.close()  # Simulated process death after durable claim, before verdict commit.
     recovered_ledger = SQLiteLedger(database, "test-key")
     assert recovered_ledger.call_status(call.logical_key) == "PENDING"
-    replayed = AuditPipeline(bundle, recovered_ledger).process(envelope("delivery-1", 1, raw))
+    replayed = AuditPipeline(bundle, recovered_ledger, fixture_mode=True).process(envelope("delivery-1", 1, raw))
     assert replayed.emitted
     assert recovered_ledger.call_status(call.logical_key) == "TERMINAL"
 
@@ -92,7 +93,7 @@ def test_ledger_never_persists_planted_secrets_or_raw_customer_id(tmp_path, bund
         customer_id="cust-raw",
     )
     ledger = SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key")
-    AuditPipeline(bundle, ledger).process(envelope("delivery-1", 1, raw))
+    AuditPipeline(bundle, ledger, fixture_mode=True).process(envelope("delivery-1", 1, raw))
     stored = ledger.stored_text()
     assert planted_secret not in stored
     assert "cust-raw" not in stored
@@ -107,3 +108,10 @@ def test_bounded_reorder_buffer_restores_order_and_refuses_unbounded_gap():
     assert buffer.push(5, "five") == []
     with pytest.raises(BufferError):
         buffer.push(6, "six")
+
+
+def test_runtime_pipeline_refuses_caller_supplied_system_events(tmp_path, bundle):
+    pipeline = AuditPipeline(bundle, SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key"))
+    with pytest.raises(InputValidationError) as raised:
+        pipeline.process(envelope("delivery-1", 1, raw_call("untrusted-runtime-input")))
+    assert raised.value.errors[0]["code"] == "SYSTEM_EVENTS_REQUIRE_ADAPTER"

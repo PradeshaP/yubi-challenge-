@@ -16,7 +16,7 @@ def test_seeded_generator_is_reproducible_and_labels_injected_violations():
 
 def test_synthetic_metrics_report_inconclusive_separately(tmp_path, bundle):
     records = list(generate_envelopes(30, seed=9))
-    pipeline = AuditPipeline(bundle, SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key"))
+    pipeline = AuditPipeline(bundle, SQLiteLedger(tmp_path / "ledger.sqlite3", "test-key"), fixture_mode=True)
     verdicts = []
     for record in records:
         processed = pipeline.process(record)

@@ -31,7 +31,7 @@ def run_benchmark(bundle: PolicyBundle, database_path: str | Path, count: int, s
     started = time.perf_counter_ns()
     latencies: list[int] = []
     ledger = SQLiteLedger(database_path)
-    pipeline = AuditPipeline(bundle, ledger)
+    pipeline = AuditPipeline(bundle, ledger, fixture_mode=True)
     try:
         batch = []
         for envelope in generate_envelopes(count, seed):

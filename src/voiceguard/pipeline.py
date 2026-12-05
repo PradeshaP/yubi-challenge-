@@ -44,14 +44,30 @@ class BoundedReorderBuffer:
 
 
 class AuditPipeline:
-    def __init__(self, bundle: PolicyBundle, ledger: SQLiteLedger) -> None:
+    def __init__(self, bundle: PolicyBundle, ledger: SQLiteLedger, *, fixture_mode: bool = False) -> None:
         self.bundle = bundle
         self.ledger = ledger
+        # Synthetic JSONL is intentionally a controlled development and
+        # verification interface.  Runtime integrations must use process_call
+        # with Call objects assembled by an approved server-side adapter.
+        self.fixture_mode = fixture_mode
 
     def process(self, envelope: dict[str, Any]) -> ProcessedDelivery:
+        raw_call = envelope.get("call")
+        raw_events = raw_call.get("events", []) if isinstance(raw_call, dict) else []
+        if not self.fixture_mode and any(isinstance(event, dict) and event.get("trust") == "SYSTEM" for event in raw_events):
+            raise InputValidationError([{
+                "path": "call.events",
+                "code": "SYSTEM_EVENTS_REQUIRE_ADAPTER",
+                "message": "raw SYSTEM events are accepted only by an explicitly selected fixture path",
+            }])
         delivery_id = str(envelope["delivery_id"])
         source_sequence = int(envelope["source_sequence"])
         call = Call.from_dict(envelope["call"], set(self.bundle.trusted_system_sources))
+        return self.process_call(delivery_id, source_sequence, call)
+
+    def process_call(self, delivery_id: str, source_sequence: int, call: Call) -> ProcessedDelivery:
+        """Process an internally constructed call without accepting client events."""
         ingestion = self.ledger.ingest(delivery_id, source_sequence, call, self.bundle)
         if ingestion.disposition is IngestDisposition.NEW:
             if not self.ledger.claim(ingestion.logical_key):

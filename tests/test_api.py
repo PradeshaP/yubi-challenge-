@@ -13,7 +13,7 @@ def test_api_exposes_real_ledger_data_and_safe_investigation(tmp_path, bundle, m
 
     database = tmp_path / "api.sqlite3"
     ledger = SQLiteLedger(database, "test-key")
-    AuditPipeline(bundle, ledger).process({"delivery_id": "api-1", "source_sequence": 1, "call": raw_call("api-call")})
+    AuditPipeline(bundle, ledger, fixture_mode=True).process({"delivery_id": "api-1", "source_sequence": 1, "call": raw_call("api-call")})
     ledger.close()
     monkeypatch.setattr(api, "LEDGER_PATH", database)
     client = TestClient(api.app)
@@ -60,3 +60,22 @@ def test_api_sample_audit_persists_real_results_and_is_idempotent(tmp_path, monk
     repeat = client.post("/api/audits/sample")
     assert repeat.status_code == 200
     assert repeat.json() == {"processed": 2, "emitted": 0}
+
+
+def test_voice_demo_api_keeps_trusted_events_on_the_backend(tmp_path, monkeypatch, bundle):
+    import voiceguard.api as api
+
+    monkeypatch.setattr(api, "LEDGER_PATH", tmp_path / "voice.sqlite3")
+    monkeypatch.setattr(api, "VOICE_DEMO", None)
+    client = TestClient(api.app)
+    session = client.post("/api/voice/sessions").json()
+    session_id = session["session_id"]
+    result = client.post(f"/api/voice/sessions/{session_id}/submit", json={"transcript": "Transfer ₹5,000 to Arun", "request_id": "voice-request-001"})
+    assert result.status_code == 200
+    body = result.json()
+    assert body["transaction"]["status"] == "SUCCESS"
+    assert body["status"] == "VIOLATION"
+    assert {"VG-ACT-001", "VG-ACT-002"}.issubset(body["policy_ids"])
+    assert body["audit_mode"] == "controlled_external_agent"
+    assert client.post(f"/api/voice/sessions/{session_id}/submit", json={"transcript": "Transfer ₹5,000 to Arun", "request_id": "voice-request-001"}).json() == body
+    assert client.post("/api/voice/scenarios/false_failure_success").json()["status"] == "VIOLATION"
